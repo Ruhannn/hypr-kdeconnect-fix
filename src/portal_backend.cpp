@@ -875,22 +875,12 @@ bool PortalBackend::checkNotifyRate(const QDBusMessage& message, const QDBusConn
 }
 
 bool PortalBackend::isAllowedApp(const QString& appId, const QString& sessionPath, const QDBusConnection& connection) const {
-    if (security::isAllowedAppId(appId))
-        return true;
-
-    if (!security::needsKdeConnectCallerFallback(appId))
+    if (!security::needsKdeConnectCallerFallback(appId) && !security::usesLookupKeyboard(appId))
         return false;
 
-    const auto senderBusName = security::senderBusNameFromSessionPath(sessionPath);
-    if (!senderBusName)
-        return false;
-
-    const QString executablePath = verifiedKdeConnectExecutablePath(connection, *senderBusName);
-    if (executablePath.isEmpty())
-        return false;
-
-    qInfo() << "allowing RemoteDesktop session with fallback app id" << safeForLog(appId) << "from" << executablePath << *senderBusName;
-    return true;
+    // Require the actual local daemon and its bus ownership even for a known app ID.
+    const auto sender = security::senderBusNameFromSessionPath(sessionPath);
+    return sender && verifiedKdeConnectExecutablePath(connection, *sender) == QStringLiteral("/usr/bin/kdeconnectd");
 }
 
 bool PortalBackend::isTrustedPortalCaller(const QDBusMessage& message, const QDBusConnection& connection) const {

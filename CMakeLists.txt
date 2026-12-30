@@ -286,6 +286,7 @@ if(BUILD_TESTING)
     Qt6::Core Qt6::DBus hkcf-libeis hkcf-libei
     PkgConfig::XKBCOMMON PkgConfig::WAYLAND_CLIENT
   )
+  target_link_options(portal-session-test PRIVATE LINKER:--wrap=readlink)
   hkcf_apply_target_defaults(portal-session-test)
   add_test(NAME portal-session-test
     COMMAND ${CMAKE_COMMAND} -E env --unset=WAYLAND_DISPLAY --unset=WAYLAND_SOCKET --unset=DISPLAY

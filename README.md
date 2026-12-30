@@ -1,8 +1,16 @@
 # hypr-kdeconnect-fix
 
-A small user-level `xdg-desktop-portal` RemoteDesktop backend that makes KDE
-Connect and Deskflow remote input, plus KeePassXC auto-type, work on Wayland
-compositors that expose virtual input protocols.
+Use your phone as a touchpad and keyboard on Hyprland through KDE Connect.
+
+**What changed in this fork:** [Upstream](https://github.com/gfhdhytghd/hypr-kdeconnect-fix)
+provides the mouse and keyboard bridge. This fork restricts it to the native
+KDE Connect daemon at `/usr/bin/kdeconnectd`. A matching app ID alone is not
+enough. Deskflow, KeePassXC and other clients cannot use this backend.
+
+After [building](#build) and [configuring the portal](#portal-configuration),
+pair your phone and open **KDE Connect → your computer → Remote input**.
+Swipe to move the pointer, tap to click, or tap the keyboard icon to type.
+There is no separate permission prompt. Only pair devices you trust.
 
 KDE Connect already uses `org.freedesktop.portal.RemoteDesktop` for remote
 mouse and keyboard input on Wayland. Some compositor-specific portal backends
@@ -48,11 +56,7 @@ Extended-B each sit on their own key, and turns those keys back into the right
 characters. libei limits keyboards to 768 keycodes, so characters outside that
 set (for example CJK or emoji) still cannot be typed from these KDE Connect
 versions. Newer KDE Connect sends text through the EIS text device instead and
-is not affected. Deskflow keeps receiving the normal layout keymap.
-
-Deskflow can use this backend to receive keyboard and pointer input on
-Hyprland, including Omarchy installations whose existing portal backend does
-not expose RemoteDesktop. See [Deskflow setup](docs/deskflow.md).
+is not affected.
 
 ## Dependencies
 
@@ -75,7 +79,7 @@ Runtime:
 - a Wayland compositor exposing `zwp_virtual_keyboard_manager_v1`
 - `xdg-desktop-portal`
 - `libeis` when using the system-library build
-- KDE Connect or Deskflow
+- KDE Connect with its daemon installed at `/usr/bin/kdeconnectd`
 
 On Arch-like systems the useful package set is roughly:
 
@@ -83,16 +87,15 @@ On Arch-like systems the useful package set is roughly:
 sudo pacman -S cmake gcc pkgconf qt6-base wayland libxkbcommon libei xdg-desktop-portal
 ```
 
-Arch Linux users can also install the community-maintained
-[`hypr-kdeconnect-fix-git`](https://aur.archlinux.org/packages/hypr-kdeconnect-fix-git)
-AUR package.
+Build this fork from source for the KDE Connect-only policy. The upstream
+AUR package does not include this change.
 
 ## Build
 
 Clone with submodules, or initialize them in an existing checkout:
 
 ```sh
-git clone --recurse-submodules https://github.com/gfhdhytghd/hypr-kdeconnect-fix.git
+git clone --recurse-submodules https://github.com/Ruhannn/hypr-kdeconnect-fix.git
 cd hypr-kdeconnect-fix
 # For an existing checkout:
 git submodule update --init --recursive
@@ -154,16 +157,12 @@ Configure `xdg-desktop-portal` to route only RemoteDesktop to this backend, whil
 leaving your normal portal providers in charge of screenshot, screencast, global
 shortcuts, file chooser, and other interfaces.
 
-Hyprland example:
-
-`~/.config/xdg-desktop-portal/portals.conf`:
+Hyprland example: `~/.config/xdg-desktop-portal/hyprland-portals.conf`.
+If you already have custom preferences, add only the RemoteDesktop line.
 
 ```ini
 [preferred]
-default=gtk
-org.freedesktop.impl.portal.ScreenCast=hyprland
-org.freedesktop.impl.portal.Screenshot=hyprland
-org.freedesktop.impl.portal.GlobalShortcuts=hyprland
+default=hyprland;gtk
 org.freedesktop.impl.portal.RemoteDesktop=hypr-kdeconnect
 ```
 
@@ -264,14 +263,10 @@ prompt on top of that, so it narrows the D-Bus attack surface instead:
 - RemoteDesktop and Session methods are accepted only from the current
   `org.freedesktop.portal.Desktop` owner.
 - Sessions are bound to that D-Bus sender and capped in number.
-- Accepted app ids are exact KDE Connect desktop ids,
-  `org.deskflow.deskflow`, and `org.keepassxc.KeePassXC`; substring matches are
-  rejected. Native clients with an empty or `surface-transient` app id must pass
-  additional process checks.
-  KDE Connect must own its D-Bus name and use a known daemon path. Deskflow's
-  originating D-Bus process must match `/usr/bin/deskflow-core` or the exact
-  absolute path set by `HKCF_DESKFLOW_EXECUTABLE` at build time; a matching
-  basename or build-directory suffix is insufficient.
+- At session start and EIS connection, the requesting process must run
+  `/usr/bin/kdeconnectd` and own `org.kde.kdeconnect` or
+  `org.kde.kdeconnect.daemon` on the session bus. This check also applies
+  when the portal supplies an empty or `surface-transient` app ID.
 - Notify calls are checked against the selected device mask and bounded before
   being forwarded to Wayland.
 
@@ -309,7 +304,7 @@ QT_LOGGING_RULES='kdeconnect.plugin.mousepad.debug=true' kdeconnectd
 If the RemoteDesktop interface is missing from the public frontend, check:
 
 ```sh
-cat ~/.config/xdg-desktop-portal/portals.conf
+cat ~/.config/xdg-desktop-portal/hyprland-portals.conf
 ls ~/.local/share/xdg-desktop-portal/portals/hypr-kdeconnect.portal
 systemctl --user restart xdg-desktop-portal
 ```
@@ -336,25 +331,5 @@ systemctl --user restart xdg-desktop-portal
 ```
 
 Also remove the `org.freedesktop.impl.portal.RemoteDesktop=hypr-kdeconnect` line
-from `~/.config/xdg-desktop-portal/portals.conf`.
-
-## AI-powered maintenance
-
-This repository uses AI-powered automated maintenance, shared with the maintainer's other
-Hyprland plugins and the [Hyprland fork](https://github.com/gfhdhytghd/Hyprland). An agent
-checks new issues, pull requests and comments every two hours (replies and reviews within
-about ten minutes), so your [issues](https://github.com/gfhdhytghd/hypr-kdeconnect-
-fix/issues) and [pull requests](https://github.com/gfhdhytghd/hypr-kdeconnect-fix/pulls)
-will usually be handled or receive a response within three hours. Human maintainers
-periodically review the project and its changes to ensure code quality.
-
-The agent may reply, review, request changes, fix reproducible bugs, merge contributor pull
-requests, and push to the long-lived branches (`master`). Before anything is merged or
-pushed, the change is built and tested in a sandbox against the exact Hyprland revision each
-branch targets, and reviewed independently. Larger changes (hooks or ABI, config semantics,
-Hyprland pin bumps, packaging) are opened as a pull request for the maintainer instead.
-Releases, tags and marketplace submissions stay manual.
-
-If you want a human to look at something, say so in the issue or pull request; the agent
-then steps back and briefs the maintainer. The pipeline is documented in
-[hymission/maintenance](https://github.com/gfhdhytghd/hymission/tree/master/maintenance).
+from your portal configuration (`~/.config/xdg-desktop-portal/hyprland-portals.conf`
+on Hyprland) before restarting the portal.

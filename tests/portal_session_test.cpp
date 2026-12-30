@@ -12,11 +12,24 @@
 #include <linux/input-event-codes.h>
 #include <unistd.h>
 #include <poll.h>
+#include <algorithm>
+#include <string>
 #include <iostream>
 #include <stdexcept>
 #include <cstring>
 #include <cstdlib>
 #include <xkbcommon/xkbcommon.h>
+
+// Only the private-bus test executable stands in for the system daemon.
+extern "C" ssize_t __real_readlink(const char*, char*, size_t);
+extern "C" ssize_t __wrap_readlink(const char* path, char* buffer, size_t size) {
+    if (std::string(path) != "/proc/" + std::to_string(getpid()) + "/exe")
+        return __real_readlink(path, buffer, size);
+    constexpr char daemon[] = "/usr/bin/kdeconnectd";
+    const auto count = std::min(size, sizeof(daemon) - 1);
+    std::memcpy(buffer, daemon, count);
+    return count;
+}
 
 namespace {
 QSet<uint32_t> keys, buttons;
@@ -206,29 +219,19 @@ struct Portal {
 
 void testKeymapSelection(Portal& portal) {
     auto* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-    auto* base = xkb_keymap_new_from_names(context, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS);
-    check(base, "reference real-layout keymap");
-    char* original = xkb_keymap_get_as_string(base, XKB_KEYMAP_FORMAT_TEXT_V1);
-    check(original, "serialized real-layout keymap");
-    for (const auto& app : {QStringLiteral("org.kde.kdeconnect"), QStringLiteral("org.deskflow.deskflow"), QStringLiteral("org.keepassxc.KeePassXC")}) {
+    for (const auto& app : {QStringLiteral("org.kde.kdeconnect"), QString(), QStringLiteral("surface-transient")}) {
         const auto path = portal.create(1, app);
         EisClient client(portal.connectEis(path, app));
         client.discover(1);
-        if (app != QStringLiteral("org.kde.kdeconnect")) {
-            check(client.keymapText == std::string(original, strlen(original) + 1), "Deskflow/KeePassXC portal app receives unchanged map");
-        } else {
-            auto* lookup = xkb_keymap_new_from_string(context, client.keymapText.c_str(), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
-            check(lookup, "KDE portal lookup map compiles");
-            const xkb_keysym_t* syms;
-            check(xkb_keymap_num_levels_for_key(lookup, KEY_A + 8, 0) == 1 &&
-                  xkb_keymap_key_get_syms_by_level(lookup, KEY_A + 8, 0, 0, &syms) == 1 && syms[0] == 'a',
-                  "KDE portal app receives single-level base keys");
-            xkb_keymap_unref(lookup);
-        }
+        auto* lookup = xkb_keymap_new_from_string(context, client.keymapText.c_str(), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        check(lookup, "KDE portal lookup map compiles");
+        const xkb_keysym_t* syms;
+        check(xkb_keymap_num_levels_for_key(lookup, KEY_A + 8, 0) == 1 &&
+              xkb_keymap_key_get_syms_by_level(lookup, KEY_A + 8, 0, 0, &syms) == 1 && syms[0] == 'a',
+              "KDE portal app receives single-level base keys");
+        xkb_keymap_unref(lookup);
         portal.close(path);
     }
-    free(original);
-    xkb_keymap_unref(base);
     xkb_context_unref(context);
 }
 
@@ -420,8 +423,19 @@ void testRequestCancellation(Portal& portal) {
     check(failedStart.type() == QDBusMessage::ReplyMessage &&
           failedStart.arguments().value(0).toUInt() == 2, "failed Wayland Start reports portal failure");
     inputReady = true;
+    for (const auto& other : {QStringLiteral("org.deskflow.deskflow"), QStringLiteral("org.keepassxc.KeePassXC")}) {
+        auto args = startArgs;
+        args[2] = other;
+        const auto denied = portal.call(desktop, remote, "Start", args);
+        check(denied.type() == QDBusMessage::ReplyMessage && denied.arguments().value(0).toUInt() == 1,
+              "non-KDE clients must be refused");
+    }
     Portal::success(portal.call(desktop, remote, "Start", startArgs));
 
+    check(portal.backendBus.unregisterService("org.kde.kdeconnect"), "release daemon name");
+    check(portal.call(desktop, remote, "ConnectToEIS", connectArgs).errorName() ==
+          "org.freedesktop.DBus.Error.AccessDenied", "app ID alone cannot open EIS");
+    check(portal.backendBus.registerService("org.kde.kdeconnect"), "restore daemon name");
     inputReady = false;
     check(portal.call(desktop, remote, "ConnectToEIS", connectArgs).errorName() ==
           "org.freedesktop.DBus.Error.Failed", "failed Wayland ConnectToEIS returns a D-Bus error");
@@ -481,6 +495,7 @@ int main(int argc, char** argv) {
     try {
         check(qEnvironmentVariableIsSet("DBUS_SESSION_BUS_ADDRESS"), "run on a private dbus-run-session bus");
         Portal portal;
+        check(portal.backendBus.registerService("org.kde.kdeconnect"), "private daemon service");
         testKeymapSelection(portal);
         testRevocation(portal);
         testNotifyOwnership(portal);
