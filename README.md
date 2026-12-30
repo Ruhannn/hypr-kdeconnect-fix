@@ -34,7 +34,7 @@ Implemented:
 - smooth and discrete scrolling
 - keyboard keycode input
 - keyboard keysym input with Shift/AltGr resolution through `xkbcommon`
-- Unicode keyboard text through EIS text events and a bounded dynamic keymap
+- Keyboard input through the KDE Connect lookup keymap
 - libei `ConnectToEIS` sender clients through a minimal `libeis` bridge
 
 Not implemented:
@@ -55,8 +55,9 @@ common punctuation, Greek, Cyrillic, currency signs and part of Latin
 Extended-B each sit on their own key, and turns those keys back into the right
 characters. libei limits keyboards to 768 keycodes, so characters outside that
 set (for example CJK or emoji) still cannot be typed from these KDE Connect
-versions. Newer KDE Connect sends text through the EIS text device instead and
-is not affected.
+versions. This fork also uses the keymap on newer KDE Connect versions, so
+those character limits apply there too. This avoids a KDE Connect 26.12 issue
+where an empty EIS text event disconnects both the keyboard and pointer.
 
 ## Dependencies
 

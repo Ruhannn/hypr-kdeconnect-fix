@@ -489,7 +489,7 @@ int main(int argc, char** argv) {
         other.sync();
         released();
 
-        Sender modern(bridge, "modern", true, nullptr, true);
+        Sender modern(bridge, "modern", false, nullptr, true);
         const auto start = before();
         ei_device_text_keysym(modern.text, 'A', true);
         ei_device_frame(modern.text, ei_now(modern.client));

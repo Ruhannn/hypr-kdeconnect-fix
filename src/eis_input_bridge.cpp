@@ -326,7 +326,9 @@ void EisInputBridge::handleClientConnect(eis_client* client) {
         return;
     if (context->deviceTypes & 1u) {
         eis_seat_configure_capability(seat, EIS_DEVICE_CAP_KEYBOARD);
-        eis_seat_configure_capability(seat, EIS_DEVICE_CAP_TEXT);
+        // Invalid UTF-8 text events disconnect the entire KDE Connect seat, including the mouse.
+        if (!context->lookupKeyboard)
+            eis_seat_configure_capability(seat, EIS_DEVICE_CAP_TEXT);
     }
     if (context->deviceTypes & 2u) {
         eis_seat_configure_capability(seat, EIS_DEVICE_CAP_POINTER);
@@ -358,7 +360,8 @@ void EisInputBridge::handleSeatBind(eis_event* event) {
     if (eis_event_get_type(event) == EIS_EVENT_SEAT_BIND)
         state->boundCapabilities = requested;
 
-    const unsigned allowed = ((state->deviceTypes & 1u) ? (EIS_DEVICE_CAP_KEYBOARD | EIS_DEVICE_CAP_TEXT) : 0u) |
+    const unsigned keyboardCaps = EIS_DEVICE_CAP_KEYBOARD | (state->lookupKeyboard ? 0u : EIS_DEVICE_CAP_TEXT);
+    const unsigned allowed = ((state->deviceTypes & 1u) ? keyboardCaps : 0u) |
                              ((state->deviceTypes & 2u) ? (EIS_DEVICE_CAP_POINTER | EIS_DEVICE_CAP_POINTER_ABSOLUTE | kScrollAndButton) : 0u);
     const unsigned bound = state->boundCapabilities & allowed;
     requested &= bound;

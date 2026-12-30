@@ -362,7 +362,7 @@ void testDeviceGrants(Portal& portal) {
         EisClient client(portal.connectEis(path));
         client.discover(types);
         check(client.capabilities == types, "EIS only announces granted capabilities");
-        check(client.textCapability == bool(types & 1), "text seat capability follows keyboard grant");
+        check(!client.textCapability, "KDE Connect must use keycodes rather than the text device");
         check(bool(client.keyboard) == bool(types & 1) && bool(client.pointer) == bool(types & 2),
               "ungranted devices are not created even when requested");
         const auto before = inputEvents;
